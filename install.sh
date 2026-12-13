@@ -177,26 +177,77 @@ install_omp_agents() {
 	done
 }
 
-install_omp_hooks() {
-	[ -d "$SRC/hooks" ] || return 0
-	list_files hooks | while IFS= read -r hook_rel; do
+# install_hooks <harness>: copies hooks/<harness>/ to <home>/hooks/. A
+# settings.json there is a fragment to merge, not a hook, and is skipped.
+install_hooks() {
+	hooks_src="hooks/$1"
+	hooks_dest=$2
+	[ -d "$SRC/$hooks_src" ] || return 0
+	list_files "$hooks_src" | while IFS= read -r hook_rel; do
+		hook_name=${hook_rel#"$hooks_src"/}
+		[ "$hook_name" = settings.json ] && continue
 		hook_mode=plain
-		case "$hook_rel" in *.sh) hook_mode=executable ;; esac
-		install_file "$SRC/$hook_rel" "$OMP_HOME/$hook_rel" "$hook_mode"
+		case "$hook_name" in *.sh|*.py) hook_mode=executable ;; esac
+		install_file "$SRC/$hook_rel" "$hooks_dest/$hook_name" "$hook_mode"
 	done
 }
 
 # Project config is a starting point the project owns: copy it once, never
 # overwrite it, not even with --force.
-install_omp_config() {
+install_config() {
 	config_name=$1
+	config_dest=$2
 	[ -f "$SRC/$config_name" ] || return 0
-	config_dest="$OMP_HOME/$config_name"
 	if [ -e "$config_dest" ]; then
 		log "kept existing $config_dest"
 		return
 	fi
 	install_file "$SRC/$config_name" "$config_dest" plain
+}
+
+# Adds the hook entries of hooks/claude/settings.json to .claude/settings.json,
+# keeping everything already there. An entry whose command is already
+# registered for that event is not added twice.
+merge_claude_settings() {
+	fragment="$SRC/hooks/claude/settings.json"
+	settings="$CLAUDE_HOME/settings.json"
+	[ -f "$fragment" ] || return 0
+	if [ "$DRY_RUN" -eq 1 ]; then
+		log "would merge hooks into $settings"
+		return
+	fi
+	command -v python3 >/dev/null 2>&1 || {
+		log "skipped hooks in $settings: python3 is required; add the entries of hooks/claude/settings.json by hand"
+		return
+	}
+	mkdir -p "$CLAUDE_HOME"
+	python3 - "$fragment" "$settings" <<'PY' || die "cannot merge hooks into $settings"
+import json, os, sys
+fragment_path, settings_path = sys.argv[1], sys.argv[2]
+with open(fragment_path) as f:
+    fragment = json.load(f)
+settings = {}
+if os.path.exists(settings_path):
+    with open(settings_path) as f:
+        settings = json.load(f)
+hooks = settings.setdefault("hooks", {})
+changed = False
+for event, groups in fragment.get("hooks", {}).items():
+    existing = hooks.setdefault(event, [])
+    known = {h.get("command") for g in existing for h in g.get("hooks", [])}
+    for group in groups:
+        if all(h.get("command") in known for h in group.get("hooks", [])):
+            continue
+        existing.append(group)
+        changed = True
+if changed:
+    tmp = settings_path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(settings, f, indent=2)
+        f.write("\n")
+    os.replace(tmp, settings_path)
+print(("updated " if changed else "unchanged ") + settings_path)
+PY
 }
 
 install_claude_agent() {
@@ -235,8 +286,8 @@ log "Installing $PROJECT_NAME for $HARNESS"
 if [ "$HARNESS" = omp ]; then
 	install_omp_agents
 	install_skills "$OMP_HOME/skills"
-	install_omp_hooks
-	install_omp_config adr-memory.json
+	install_hooks omp "$OMP_HOME/hooks"
+	install_config adr-memory.json "$OMP_HOME/adr-memory.json"
 	log "OMP hooks installed under $OMP_HOME/hooks."
 else
 	list_files agents | while IFS= read -r rel; do
@@ -248,8 +299,10 @@ else
 	rules_transformed="$TMP_DIR/claude-RULES.md"
 	sed 's#/skill:\([A-Za-z0-9_-]*\)#/\1#g' "$SRC/RULES.md" > "$rules_transformed"
 	install_file "$rules_transformed" "$CLAUDE_HOME/rules/$PROJECT_NAME.md" plain
-	log "Claude Code agents, skills and rules installed under $CLAUDE_HOME."
-	log "Skipped hooks/post/adr-capture.ts: it is an OMP extension, not a Claude Code command hook."
+	install_hooks claude "$CLAUDE_HOME/hooks"
+	install_config adr-memory.json "$CLAUDE_HOME/adr-memory.json"
+	merge_claude_settings
+	log "Claude Code agents, skills, rules and hooks installed under $CLAUDE_HOME."
 fi
 
 log "Done. Restart the harness if it does not detect the new files automatically."

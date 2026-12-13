@@ -54,7 +54,7 @@ Use `template.md` from this skill unchanged in structure. Records are written as
 
 ## Where things are
 
-Read `.omp/adr-memory.json` in the project root. `adrDir` is the directory of records. Never assume a path. If the file is missing, ask the user where records live.
+Read `.claude/adr-memory.json` (Claude Code) or `.omp/adr-memory.json` (omp) in the project root. `adrDir` is the directory of records. Never assume a path. If the file is missing, ask the user where records live.
 
 ## Interactive mode
 

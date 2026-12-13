@@ -5,7 +5,7 @@ description: "Read the accepted ADRs of the project and synthesize their decisio
 
 ## Where things are
 
-Read `.omp/adr-memory.json` in the project root. `adrDir` is the ADR directory; `GUIDELINES.md` lives in it. Never assume a path. In batch mode there is no configuration to read: the ADR files are attached.
+Read `.claude/adr-memory.json` (Claude Code) or `.omp/adr-memory.json` (omp) in the project root. `adrDir` is the ADR directory; `GUIDELINES.md` lives in it. Never assume a path. In batch mode there is no configuration to read: the ADR files are attached.
 
 ## Steps
 
