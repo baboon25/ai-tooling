@@ -108,7 +108,7 @@ OMP_HOME=${AI_TOOLING_OMP_HOME:-$PROJECT_ROOT/.omp}
 CLAUDE_HOME=${AI_TOOLING_CLAUDE_HOME:-$PROJECT_ROOT/.claude}
 
 if [ "$DRY_RUN" -eq 0 ]; then
-	for tool in awk mkdir cp cmp; do
+	for tool in awk sed mkdir cp cmp; do
 		command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
 	done
 fi
@@ -221,7 +221,12 @@ else
 		case "$rel" in *.md) install_claude_agent "$rel" ;; esac
 	done
 	install_skills "$CLAUDE_HOME/skills"
-	log "Claude Code agents and skills installed under $CLAUDE_HOME."
+	# Claude Code auto-loads every .md in .claude/rules/; it has no RULES.md.
+	# Rewrite omp skill invocations (/skill:name) to Claude's (/name).
+	rules_transformed="$TMP_DIR/claude-RULES.md"
+	sed 's#/skill:\([A-Za-z0-9_-]*\)#/\1#g' "$SRC/RULES.md" > "$rules_transformed"
+	install_file "$rules_transformed" "$CLAUDE_HOME/rules/$PROJECT_NAME.md" plain
+	log "Claude Code agents, skills and rules installed under $CLAUDE_HOME."
 	log "Skipped hooks/post/adr-capture.ts: it is an OMP extension, not a Claude Code command hook."
 fi
 
