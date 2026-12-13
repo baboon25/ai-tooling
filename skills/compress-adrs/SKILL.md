@@ -5,7 +5,7 @@ description: "Read the accepted ADRs of the project and synthesize their decisio
 
 ## Where things are
 
-Read `.omp/adr-memory.json` in the project root. `adrDir` is the ADR directory; `GUIDELINES.md` lives in it. Never assume a path. Files in the drafts directory (`draftsDir`, default `<adrDir>/drafts`) are proposals and are never read by this skill.
+Read `.omp/adr-memory.json` in the project root. `adrDir` is the ADR directory; `GUIDELINES.md` lives in it. Never assume a path. In batch mode there is no configuration to read: the ADR files are attached.
 
 ## Steps
 
@@ -16,7 +16,7 @@ Read `.omp/adr-memory.json` in the project root. `adrDir` is the ADR directory; 
    - an accepted ADR says in its text that it supersedes another ADR whose status is still accepted,
    - a superseded ADR names a replacement file that does not exist.
 
-   These are errors in the records. Resolving them is the user's decision, not part of synthesis.
+   These are errors in the records. Resolving them is the user's decision, not part of synthesis. In batch mode, print the single line `GUIDELINES_BLOCKED: <the error>` instead and nothing else.
 4. Read each accepted ADR in chronological order. Do not use superseded or proposed ADRs as a source for guidelines.
 5. Extract the core decision and its constraints from each accepted ADR.
 6. Overwrite `GUIDELINES.md` with a synthesized set of guidelines. The format should be:
@@ -24,6 +24,18 @@ Read `.omp/adr-memory.json` in the project root. `adrDir` is the ADR directory; 
    - One section per architectural theme, grouping related decisions.
    - Each guideline as a concise, actionable rule derived from the ADR decisions.
    - A reference table at the bottom listing each ADR file, its date, title, and status, with the status exactly as determined in step 2.
+
+## Batch mode
+
+Used by the capture-decisions `extract.sh` after it records new ADRs, without tools and without a user to ask. The ADR files are attached; treat them as the content of the ADR directory and run the steps above on them. Instead of writing `GUIDELINES.md`, print its complete content, and nothing else, as
+
+```
+=== GUIDELINES ===
+<the complete file>
+=== END GUIDELINES ===
+```
+
+No preamble, no commentary, no code fences around the block.
 
 ## Fidelity constraints
 

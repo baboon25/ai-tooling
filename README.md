@@ -39,3 +39,10 @@ installed for Claude Code; installing it as a Claude command hook would not make
 it executable. ADR capture for OMP is configured through
 `<project>/.omp/adr-memory.json`; the installed default writes ADRs to
 `.docs/adr`. Edit `adrDir` there if the project keeps ADRs elsewhere.
+
+ADR capture runs without sign-off. At compaction, session switch and shutdown
+the hook queues the new part of the conversation; `extract.sh` then has one
+model run propose records and a second run check each one against the
+transcript. Records that pass are written as accepted, records they fully
+replace are marked superseded, and `GUIDELINES.md` is regenerated. The next
+session start lists what was recorded; use version control to undo a record.

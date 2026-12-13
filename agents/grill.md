@@ -45,5 +45,5 @@ someone without context, and involves a real trade-off, mark it in one line:
 > Decision worth recording: <one-sentence statement of what was decided>.
 
 Do not write the ADR yourself — the project's capture-decisions pipeline turns
-settled decisions into draft ADRs. Just name it so it is not lost, then carry
+settled decisions into ADRs. Just name it so it is not lost, then carry
 on grilling.

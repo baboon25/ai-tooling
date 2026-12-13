@@ -1,6 +1,7 @@
 ---
-status: proposed
+status: accepted
 supersedes: []
+amends: []
 tags: []
 load_when:
 summary:
@@ -9,7 +10,7 @@ summary:
 # ADR: <Title — the decision, not the topic>
 
 Date: <YYYY-MM-DD>
-Status: Proposed
+Status: Accepted
 
 ## Context
 

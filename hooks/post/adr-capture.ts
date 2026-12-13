@@ -1,10 +1,12 @@
 /**
- * adr-capture — automatic capture of decision context as ADR drafts.
+ * adr-capture — automatic capture of decisions as accepted ADRs.
  *
  * Before every compaction, on session switch and on shutdown, this extension
  * writes the not-yet-processed part of the conversation to a queue file and
  * starts a detached extractor (extract.sh from the capture-decisions skill).
- * The extractor writes ADR drafts; nothing is accepted automatically.
+ * The extractor proposes records, has a second model run verify them against
+ * the transcript, and writes the ones that pass as accepted ADRs. Nobody signs
+ * them off; version control is the undo. Session start reports what was added.
  *
  * Inactive unless a config file `.omp/adr-memory.json` is found in the session
  * working directory or one of its parents. Everything project-specific lives
@@ -24,8 +26,6 @@ const CHILD_ENV = "ADR_MEMORY_CHILD";
 interface Config {
 	/** ADR directory, relative to the project root (the directory holding `.omp`). Required. */
 	adrDir: string;
-	/** Where drafts are written. Default: `<adrDir>/drafts`. */
-	draftsDir?: string;
 	/** Model for the extractor run. Default: omp's own default. */
 	model?: string;
 	/** Path to extract.sh. Default: looked up in the project and user skill directories. */
@@ -46,7 +46,7 @@ interface Resolved {
 	root: string;
 	config: Config;
 	adrDir: string;
-	draftsDir: string;
+	baseDir: string;
 	stateDir: string;
 	queueDir: string;
 	logFile: string;
@@ -102,7 +102,7 @@ function resolve(cwd: string): Resolved | undefined {
 		root,
 		config,
 		adrDir,
-		draftsDir: config.draftsDir ? path.resolve(root, config.draftsDir) : path.join(adrDir, "drafts"),
+		baseDir: base,
 		stateDir: path.join(base, "state"),
 		queueDir: path.join(base, "queue"),
 		logFile: path.join(base, "extract.log"),
@@ -180,7 +180,7 @@ function startExtractor(r: Resolved, queueFile: string): void {
 		...process.env,
 		[CHILD_ENV]: "1",
 		ADR_MEMORY_ADR_DIR: r.adrDir,
-		ADR_MEMORY_DRAFTS_DIR: r.draftsDir,
+		ADR_MEMORY_STATE_DIR: r.baseDir,
 		ADR_MEMORY_SKILL_DIR: r.skillDir,
 		ADR_MEMORY_LOG: r.logFile,
 		ADR_MEMORY_MAX_TIME: String(r.config.maxTimeSeconds ?? 300),
@@ -232,11 +232,20 @@ function capture(ctx: ExtensionContext, entries: EntryLike[]): void {
 	for (const file of files) startExtractor(r, file);
 }
 
-function pendingDrafts(r: Resolved): string[] {
+/** Records the extractor wrote since the last session start; reading them consumes the list. */
+function takeRecorded(r: Resolved): string[] {
+	const file = path.join(r.baseDir, "recorded.txt");
+	const taken = `${file}.${process.pid}`;
 	try {
-		return fs.readdirSync(r.draftsDir).filter(name => name.endsWith(".md"));
+		// Rename first so an extractor appending right now starts a new list.
+		fs.renameSync(file, taken);
 	} catch {
 		return [];
+	}
+	try {
+		return fs.readFileSync(taken, "utf8").split("\n").filter(Boolean);
+	} finally {
+		fs.rmSync(taken, { force: true });
 	}
 }
 
@@ -331,10 +340,10 @@ export default function adrCapture(pi: ExtensionAPI) {
 			}
 			for (const file of orphans(r)) startExtractor(r, file);
 			reviveFailed(r);
-			const drafts = pendingDrafts(r);
-			if (drafts.length > 0 && ctx.hasUI) {
-				const where = path.relative(r.root, r.draftsDir) || r.draftsDir;
-				ctx.ui.notify(`${drafts.length} ADR draft(s) waiting for review in ${where}`, "info");
+			const recorded = takeRecorded(r);
+			if (recorded.length > 0 && ctx.hasUI) {
+				const where = path.relative(r.root, r.adrDir) || r.adrDir;
+				ctx.ui.notify(`${recorded.length} ADR(s) recorded in ${where}: ${recorded.join(", ")}`, "info");
 			}
 		});
 	});
