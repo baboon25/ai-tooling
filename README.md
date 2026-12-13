@@ -25,7 +25,9 @@ repository explicitly.
 
 ### Destinations
 
-- **OMP:** `.omp/agents`, `.omp/skills`, and `.omp/hooks/post`.
+- **OMP:** `.omp/agents`, `.omp/skills`, `.omp/hooks` (every file under the
+  repository's `hooks/`), and `.omp/adr-memory.json` (only if the project has
+  none yet; an existing one is never overwritten, even with `--force`).
 - **Claude Code:** `.claude/agents` and `.claude/skills`.
 
 Claude Code agent frontmatter is adapted during installation: OMP model routing
@@ -34,5 +36,6 @@ shared unchanged because they use the Agent Skills `SKILL.md` layout.
 
 The repository's `hooks/post/adr-capture.ts` is an OMP extension and is not
 installed for Claude Code; installing it as a Claude command hook would not make
-it executable. ADR capture for OMP remains project-configured through
-`<project>/.omp/adr-memory.json`.
+it executable. ADR capture for OMP is configured through
+`<project>/.omp/adr-memory.json`; the installed default writes ADRs to
+`.docs/adr`. Edit `adrDir` there if the project keeps ADRs elsewhere.

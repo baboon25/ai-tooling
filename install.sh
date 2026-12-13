@@ -177,6 +177,28 @@ install_omp_agents() {
 	done
 }
 
+install_omp_hooks() {
+	[ -d "$SRC/hooks" ] || return 0
+	list_files hooks | while IFS= read -r hook_rel; do
+		hook_mode=plain
+		case "$hook_rel" in *.sh) hook_mode=executable ;; esac
+		install_file "$SRC/$hook_rel" "$OMP_HOME/$hook_rel" "$hook_mode"
+	done
+}
+
+# Project config is a starting point the project owns: copy it once, never
+# overwrite it, not even with --force.
+install_omp_config() {
+	config_name=$1
+	[ -f "$SRC/$config_name" ] || return 0
+	config_dest="$OMP_HOME/$config_name"
+	if [ -e "$config_dest" ]; then
+		log "kept existing $config_dest"
+		return
+	fi
+	install_file "$SRC/$config_name" "$config_dest" plain
+}
+
 install_claude_agent() {
 	claude_rel=$1
 	claude_dest="$CLAUDE_HOME/agents/${claude_rel#agents/}"
@@ -213,9 +235,9 @@ log "Installing $PROJECT_NAME for $HARNESS"
 if [ "$HARNESS" = omp ]; then
 	install_omp_agents
 	install_skills "$OMP_HOME/skills"
-	install_file "$SRC/hooks/post/adr-capture.ts" "$OMP_HOME/hooks/post/adr-capture.ts" plain
-	log "OMP hook installed under $OMP_HOME/hooks/post."
-	log "ADR capture remains project-configured; provide <project>/.omp/adr-memory.json to enable it."
+	install_omp_hooks
+	install_omp_config adr-memory.json
+	log "OMP hooks installed under $OMP_HOME/hooks."
 else
 	list_files agents | while IFS= read -r rel; do
 		case "$rel" in *.md) install_claude_agent "$rel" ;; esac
