@@ -2,28 +2,15 @@
 set -eu
 
 PROJECT_NAME="ai-tooling"
-DEFAULT_BASE_URL="https://raw.githubusercontent.com/baboon25/ai-tooling/main"
-BASE_URL=${AI_TOOLING_BASE_URL:-$DEFAULT_BASE_URL}
+DEFAULT_ARCHIVE_URL="https://codeload.github.com/baboon25/ai-tooling/tar.gz/refs/heads/main"
+ARCHIVE_URL=${AI_TOOLING_ARCHIVE_URL:-$DEFAULT_ARCHIVE_URL}
 SOURCE_DIR=${AI_TOOLING_SOURCE_DIR:-}
 HARNESS=""
 FORCE=0
 DRY_RUN=0
 TMP_DIR=""
 
-AGENT_FILES="agents/architect.md
-agents/chain-discovery.md
-agents/grill.md
-agents/spec-reviewer.md
-agents/standards-reviewer.md
-agents/threads-reviewer.md"
-
-SKILL_FILES="skills/capture-decisions/SKILL.md
-skills/capture-decisions/template.md
-skills/capture-decisions/extract.sh
-skills/code-review/SKILL.md
-skills/compress-adrs/SKILL.md
-skills/grill/SKILL.md
-skills/pr-review/SKILL.md"
+SRC=""
 
 usage() {
 	cat <<'EOF'
@@ -39,11 +26,11 @@ Options:
   --harness NAME     Same as the positional harness argument.
   --force            Overwrite files already installed by another version.
   --dry-run          Print the planned file operations without changing files.
-  --base-url URL     Fetch source files from another raw-file base URL.
+  --archive-url URL  Download the repository tarball from another URL.
   --help             Show this help.
 
 Environment:
-  AI_TOOLING_BASE_URL   Default source base URL override.
+  AI_TOOLING_ARCHIVE_URL Repository tarball URL override.
   AI_TOOLING_SOURCE_DIR Read source files from a local checkout (for testing).
   AI_TOOLING_PROJECT_ROOT Install into this project directory (default: current directory).
   AI_TOOLING_OMP_HOME Override the project .omp destination.
@@ -84,12 +71,12 @@ while [ "$#" -gt 0 ]; do
 			[ -z "$HARNESS" ] || die "harness selected more than once"
 			normalize_harness "${1#*=}"
 			;;
-		--base-url)
-			[ "$#" -gt 1 ] || die "--base-url requires a URL"
-			BASE_URL=$2
+		--archive-url)
+			[ "$#" -gt 1 ] || die "--archive-url requires a URL"
+			ARCHIVE_URL=$2
 			shift
 			;;
-		--base-url=*) BASE_URL=${1#*=} ;;
+		--archive-url=*) ARCHIVE_URL=${1#*=} ;;
 		--force|-f) FORCE=1 ;;
 		--dry-run) DRY_RUN=1 ;;
 		--help|-h) usage; exit 0 ;;
@@ -121,43 +108,41 @@ OMP_HOME=${AI_TOOLING_OMP_HOME:-$PROJECT_ROOT/.omp}
 CLAUDE_HOME=${AI_TOOLING_CLAUDE_HOME:-$PROJECT_ROOT/.claude}
 
 if [ "$DRY_RUN" -eq 0 ]; then
-	command -v awk >/dev/null 2>&1 || die "awk is required"
-	command -v mkdir >/dev/null 2>&1 || die "mkdir is required"
-	command -v cp >/dev/null 2>&1 || die "cp is required"
-	command -v cmp >/dev/null 2>&1 || die "cmp is required"
-	if [ -z "$SOURCE_DIR" ] && [ "${BASE_URL#file://}" = "$BASE_URL" ]; then
-		if command -v curl >/dev/null 2>&1; then
-			FETCHER=curl
-		elif command -v wget >/dev/null 2>&1; then
-			FETCHER=wget
-		else
-			die "curl or wget is required"
-		fi
-	else
-		FETCHER=local
-	fi
-	TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_NAME}.install.XXXXXX") || die "cannot create a temporary directory"
-	trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
+	for tool in awk mkdir cp cmp; do
+		command -v "$tool" >/dev/null 2>&1 || die "$tool is required"
+	done
 fi
 
-fetch_file() {
-	fetch_rel=$1
-	fetch_dest=$2
-	mkdir -p "$(dirname "$fetch_dest")"
-	if [ -n "$SOURCE_DIR" ]; then
-		cat "$SOURCE_DIR/$fetch_rel" > "$fetch_dest"
-		return
-	fi
-	case "$BASE_URL" in
-		file://*) cat "${BASE_URL#file://}/$fetch_rel" > "$fetch_dest" ;;
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_NAME}.install.XXXXXX") || die "cannot create a temporary directory"
+trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
+
+# Obtain the whole source tree so files are discovered, not listed by hand.
+if [ -n "$SOURCE_DIR" ]; then
+	SRC=$SOURCE_DIR
+else
+	command -v tar >/dev/null 2>&1 || die "tar is required"
+	archive="$TMP_DIR/source.tar.gz"
+	case "$ARCHIVE_URL" in
+		file://*) cp "${ARCHIVE_URL#file://}" "$archive" ;;
 		*)
-			case "$FETCHER" in
-				curl) curl -fsSL --retry 3 "$BASE_URL/$fetch_rel" -o "$fetch_dest" ;;
-				wget) wget -qO "$fetch_dest" "$BASE_URL/$fetch_rel" ;;
-				*) die "internal error: unknown fetcher" ;;
-			esac
+			if command -v curl >/dev/null 2>&1; then
+				curl -fsSL --retry 3 "$ARCHIVE_URL" -o "$archive"
+			elif command -v wget >/dev/null 2>&1; then
+				wget -qO "$archive" "$ARCHIVE_URL"
+			else
+				die "curl or wget is required"
+			fi
 			;;
 	esac
+	SRC="$TMP_DIR/src"
+	mkdir -p "$SRC"
+	tar -xzf "$archive" -C "$SRC" --strip-components=1 || die "cannot extract $ARCHIVE_URL"
+fi
+[ -d "$SRC/agents" ] && [ -d "$SRC/skills" ] || die "source tree at $SRC has no agents/ or skills/ directory"
+
+# Prints repo-relative paths of regular files under a directory, sorted.
+list_files() {
+	(cd "$SRC" && find "$1" -type f ! -name '.*' | LC_ALL=C sort)
 }
 
 install_file() {
@@ -186,14 +171,9 @@ install_file() {
 }
 
 install_omp_agents() {
-	for omp_rel in $AGENT_FILES; do
-		if [ "$DRY_RUN" -eq 1 ]; then
-			install_file "" "$OMP_HOME/agents/${omp_rel#agents/}"
-		else
-			omp_src="$TMP_DIR/$omp_rel"
-			fetch_file "$omp_rel" "$omp_src"
-			install_file "$omp_src" "$OMP_HOME/agents/${omp_rel#agents/}" plain
-		fi
+	list_files agents | while IFS= read -r omp_rel; do
+		case "$omp_rel" in *.md) ;; *) continue ;; esac
+		install_file "$SRC/$omp_rel" "$OMP_HOME/$omp_rel" plain
 	done
 }
 
@@ -204,8 +184,7 @@ install_claude_agent() {
 		install_file "" "$claude_dest"
 		return
 	fi
-	claude_src="$TMP_DIR/$claude_rel"
-	fetch_file "$claude_rel" "$claude_src"
+	claude_src="$SRC/$claude_rel"
 	claude_transformed="$TMP_DIR/claude-${claude_rel#agents/}"
 	awk '
 		NR == 1 && $0 == "---" { frontmatter = 1; print; next }
@@ -223,17 +202,10 @@ install_claude_agent() {
 
 install_skills() {
 	skill_root=$1
-	for skill_rel in $SKILL_FILES; do
-		skill_dest="$skill_root/${skill_rel#skills/}"
-		if [ "$DRY_RUN" -eq 1 ]; then
-			install_file "" "$skill_dest" plain
-		else
-			skill_src="$TMP_DIR/$skill_rel"
-			fetch_file "$skill_rel" "$skill_src"
-			skill_mode=plain
-			[ "$skill_rel" = "skills/capture-decisions/extract.sh" ] && skill_mode=executable
-			install_file "$skill_src" "$skill_dest" "$skill_mode"
-		fi
+	list_files skills | while IFS= read -r skill_rel; do
+		skill_mode=plain
+		case "$skill_rel" in *.sh) skill_mode=executable ;; esac
+		install_file "$SRC/$skill_rel" "$skill_root/${skill_rel#skills/}" "$skill_mode"
 	done
 }
 
@@ -241,18 +213,12 @@ log "Installing $PROJECT_NAME for $HARNESS"
 if [ "$HARNESS" = omp ]; then
 	install_omp_agents
 	install_skills "$OMP_HOME/skills"
-	if [ "$DRY_RUN" -eq 1 ]; then
-		install_file "" "$OMP_HOME/hooks/post/adr-capture.ts" plain
-	else
-		hook_src="$TMP_DIR/hooks/post/adr-capture.ts"
-		fetch_file "hooks/post/adr-capture.ts" "$hook_src"
-		install_file "$hook_src" "$OMP_HOME/hooks/post/adr-capture.ts" plain
-	fi
+	install_file "$SRC/hooks/post/adr-capture.ts" "$OMP_HOME/hooks/post/adr-capture.ts" plain
 	log "OMP hook installed under $OMP_HOME/hooks/post."
 	log "ADR capture remains project-configured; provide <project>/.omp/adr-memory.json to enable it."
 else
-	for rel in $AGENT_FILES; do
-		install_claude_agent "$rel"
+	list_files agents | while IFS= read -r rel; do
+		case "$rel" in *.md) install_claude_agent "$rel" ;; esac
 	done
 	install_skills "$CLAUDE_HOME/skills"
 	log "Claude Code agents and skills installed under $CLAUDE_HOME."
